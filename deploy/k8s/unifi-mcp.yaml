@@ -1,0 +1,163 @@
+# One pod, two containers. unifi-network-mcp listens on 127.0.0.1:3000 and is
+# reachable only from inside the pod; cloudflared, in the same pod, connects
+# out to Cloudflare and forwards ^/mcp$ to it after checking the request's
+# Access token (tunnel ingress rules live in deploy/terraform). There is no
+# Service on purpose: nothing else in the cluster can reach the server.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: unifi-mcp
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: unifi-mcp
+  labels:
+    app.kubernetes.io/name: unifi-mcp
+spec:
+  # One replica: MCP sessions and preview tokens live in process memory.
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: unifi-mcp
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: unifi-mcp
+    spec:
+      serviceAccountName: unifi-mcp
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      imagePullSecrets:
+        - name: ghcr-pull
+      nodeSelector:
+        kubernetes.io/arch: amd64
+        kubernetes.io/os: linux
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        # Group-owns the mounted controller password so 65532 can read it.
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: controller
+          secret:
+            secretName: unifi-mcp-controller
+            defaultMode: 0440
+            items:
+              - key: password
+                path: password
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+      containers:
+        - name: unifi-mcp
+          # Pinned by digest; rewritten by images.yml after each publish.
+          image: ghcr.io/bruner-family/unifi-mcp:unpublished@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: unifi-mcp
+          env:
+            # The server has no file form for the username; the password is
+            # read from the mounted file.
+            - name: UNIFI_NETWORK_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: unifi-mcp-controller
+                  key: username
+            - name: UNIFI_NETWORK_PASSWORD_FILE
+              value: /run/secrets/controller/password
+          volumeMounts:
+            - name: controller
+              mountPath: /run/secrets/controller
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 384Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          # The server has no health endpoint and listens on loopback, which
+          # the kubelet cannot reach, so the probes connect from inside.
+          startupProbe:
+            exec:
+              command:
+                - python
+                - -c
+                - import socket; socket.create_connection(("127.0.0.1", 3000), 2).close()
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            exec:
+              command:
+                - python
+                - -c
+                - import socket; socket.create_connection(("127.0.0.1", 3000), 2).close()
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            exec:
+              command:
+                - python
+                - -c
+                - import socket; socket.create_connection(("127.0.0.1", 3000), 2).close()
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+        - name: cloudflared
+          # Same version as the other tunnels. Tag-pinned and exempted in
+          # .github/scripts/k8s-image-policy.sh until its digest is pinned.
+          image: cloudflare/cloudflared:2026.10.3
+          args:
+            - tunnel
+            - --no-autoupdate
+            - --metrics
+            - 0.0.0.0:2000
+            - run
+          env:
+            - name: TUNNEL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: unifi-mcp-tunnel
+                  key: token
+          ports:
+            - name: metrics
+              containerPort: 2000
+          resources:
+            requests:
+              cpu: 25m
+              memory: 48Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: metrics
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /ready
+              port: metrics
+            initialDelaySeconds: 10
+            periodSeconds: 15

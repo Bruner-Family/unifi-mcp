@@ -1,0 +1,66 @@
+name: ci
+
+# The image's inputs: requirements.txt must be exactly what requirements.in
+# compiles to (hash-pinned), and the image must build and pass the smoke test.
+# images.yml publishes on merge.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_VERSION: "0.11.32"
+
+jobs:
+  public:
+    name: no email addresses in the repo
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # This repo is public; the k8s workflow checks the rendered manifests,
+      # this checks every tracked file.
+      - run: git ls-files -z | xargs -0 cat | .github/scripts/k8s-no-emails.sh
+
+  lock:
+    name: requirements.txt matches requirements.in
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        run: python3 -m pip install --user "uv==${UV_VERSION}"
+      - name: Compile and compare
+        run: |
+          set -euo pipefail
+          # Start from the committed file so uv keeps its pins and only
+          # reports a change when requirements.in asks for one.
+          cp requirements.txt /tmp/requirements.txt
+          ~/.local/bin/uv pip compile requirements.in --generate-hashes \
+            --python-version 3.13 --python-platform x86_64-manylinux_2_28 \
+            --no-header -o /tmp/requirements.txt
+          if ! diff -u requirements.txt /tmp/requirements.txt; then
+            echo "::error file=requirements.txt::requirements.txt is stale; run the uv pip compile command in README.md and commit the result."
+            exit 1
+          fi
+
+  image:
+    name: container image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: docker build
+        run: docker build -t unifi-mcp:ci .
+      - name: Smoke test
+        run: .github/scripts/smoke-test.sh unifi-mcp:ci
