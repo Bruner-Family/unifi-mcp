@@ -1,5 +1,0 @@
-# Gate-only CRITICAL exceptions for the image publish gate in images.yml.
-#
-# Read only by .github/scripts/trivy-gate.sh, never by the scan, so the
-# retained report artifacts still list every finding. One CVE ID per line,
-# at the start of the line, with a reason. Empty today.

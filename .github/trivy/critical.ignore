@@ -1,0 +1,16 @@
+# Reviewed CRITICAL exceptions for both CVE gates in images.yml (dependency
+# scan and image scan).
+#
+# Read only by .github/scripts/trivy-gate.sh, never by the scan, so the
+# retained report artifacts still list every finding. One CVE ID per line,
+# at the start of the line, with a reason. Remove a line as soon as a fixed
+# version is pinned.
+
+# orjson (via mcp): heap out-of-bounds write in orjson.dumps() on nested
+# arrays (https://cve.day/CVE-2026-120506, published 2026-12-08). Affects
+# 3.10.6 through 3.13.0; 3.13.0 is the newest release and no fixed version
+# exists yet. Accepted on 2026-12-22 by the repo owner so the image can ship.
+# Exposure: the server runs read-only behind Access, and serializes controller
+# and tool data. Revisit when orjson ships a fix, then bump requirements.txt
+# and delete this line.
+CVE-2026-120506

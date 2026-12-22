@@ -54,7 +54,7 @@ jobs:
           exit-code: "0"
 
       - name: Block critical dependency vulnerabilities
-        run: .github/scripts/trivy-gate.sh trivy-dependencies.json
+        run: .github/scripts/trivy-gate.sh trivy-dependencies.json .github/trivy/critical.ignore
 
       - name: Upload dependency report
         if: always()
@@ -110,7 +110,7 @@ jobs:
           exit-code: "0"
 
       - name: Block critical image vulnerabilities
-        run: .github/scripts/trivy-gate.sh trivy-image.json .github/trivy/image-critical.ignore
+        run: .github/scripts/trivy-gate.sh trivy-image.json .github/trivy/critical.ignore
 
       - name: Log in to GHCR
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
