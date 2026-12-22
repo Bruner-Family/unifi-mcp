@@ -5,7 +5,7 @@
 # once, emit the full HIGH/CRITICAL report, and this gate reads that report.
 # The exception list is applied here and never to the scan, so the retained
 # report artifacts still list every finding (the property .github/trivy/
-# image-critical.ignore documents in its own header).
+# critical.ignore documents in its own header).
 set -euo pipefail
 
 report=$1
