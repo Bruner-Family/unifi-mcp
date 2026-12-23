@@ -131,11 +131,14 @@ resource "cloudflare_zero_trust_access_application" "unifi_mcp" {
 # (Zero Trust > Access controls > AI controls > MCP Portals > MCP servers);
 # until then it has no tool list.
 
+# The description still says read-only: changing it makes Terraform rewrite
+# the whole registration (auth config, tool list), which may need a fresh
+# dashboard authorization. Leave it until the registration changes anyway.
 resource "cloudflare_zero_trust_access_ai_controls_mcp_server" "unifi" {
   account_id  = var.account_id
   id          = var.mcp_server_id
   name        = var.mcp_server_id
-  description = "UniFi Network MCP server (managed by Terraform, unifi-mcp)"
+  description = "UniFi Network MCP server, read-only (managed by Terraform, unifi-mcp)"
   hostname    = "https://${var.hostname}/mcp"
   # Access on the backend hostname is the OAuth provider; the portal signs in
   # as each user, and cloudflared verifies the resulting Access JWT.
