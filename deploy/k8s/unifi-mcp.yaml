@@ -59,7 +59,7 @@ spec:
       containers:
         - name: unifi-mcp
           # Pinned by digest; rewritten by images.yml after each publish.
-          image: ghcr.io/bruner-family/unifi-mcp:12eb624b42bf3f2577720b16b98eabcecc108a78@sha256:b9de8cff4a4430b860b54e5d87c5eec74d2bc3d6e82cc5f55b8b45b90393f4a7
+          image: ghcr.io/bruner-family/unifi-mcp:b28f189926e1d4426d09a85ab0159b178c61a641@sha256:b49e5879d6a8408da57032f753c96bcfc0303f592834f8a39b77da5f10ee8764
           imagePullPolicy: IfNotPresent
           envFrom:
             - configMapRef:
