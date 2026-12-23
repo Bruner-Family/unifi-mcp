@@ -26,7 +26,7 @@ Same shape as icloud-mail-mcp; values can be reused where noted.
 | Kind | Name | Value |
 | --- | --- | --- |
 | Secret | `GOOGLE_CREDENTIALS` | Same key as icloud-mail-mcp; state goes to `terraform/unifi-mcp` |
-| Secret | `CLOUDFLARE_API_TOKEN` | A token for this repo, with the same permissions as icloud-mail-mcp's (Account: Cloudflare Tunnel Edit, Access: Apps and Policies Edit; Zone bruner.family: DNS Edit). No WAF permission is needed |
+| Secret | `CLOUDFLARE_API_TOKEN` | A token for this repo, with the same permissions as icloud-mail-mcp's (Account: Cloudflare Tunnel Edit, Access: Apps and Policies Edit, MCP Portals Edit; Zone bruner.family: DNS Edit). No WAF permission is needed |
 | Secret | `CLOUDFLARE_ACCOUNT_ID` | Same as icloud-mail-mcp |
 | Secret | `CLOUDFLARE_ZONE_ID` | bruner.family |
 | Secret | `IMAGE_PIN_BOT_PRIVATE_KEY` | The pin bot App's key; install the App on this repo |

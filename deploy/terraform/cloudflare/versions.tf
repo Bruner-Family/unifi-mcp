@@ -20,6 +20,6 @@ terraform {
 }
 
 # Reads CLOUDFLARE_API_TOKEN from the environment. The token needs:
-#   Account: Cloudflare Tunnel Edit, Access: Apps and Policies Edit
+#   Account: Cloudflare Tunnel Edit, Access: Apps and Policies Edit, MCP Portals Edit
 #   Zone:    DNS Edit
 provider "cloudflare" {}
