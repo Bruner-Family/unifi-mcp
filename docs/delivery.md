@@ -5,8 +5,8 @@ Steps marked **(you)** need your accounts or your cluster. Run them in order.
 ## 1. Console account (you)
 
 1. In UniFi OS, **Admins & Users**, add a local user for this server only:
-   **Restrict to local access only**, role **View Only** for Network, no
-   access to Protect, Access or other apps.
+   **Restrict to local access only**, an admin role for Network (writes are
+   on), no access to Protect, Access or other apps.
 2. Read the console's certificate fingerprint from a machine on your LAN:
 
    ```sh

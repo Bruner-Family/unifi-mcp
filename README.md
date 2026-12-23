@@ -10,17 +10,18 @@ packaged for the homelab cluster and reached by Claude through the
 the upstream PyPI release into a hardened image, deploys it, and wires it to
 Cloudflare.
 
-It runs **read-only**: `UNIFI_NETWORK_READ_ONLY=true` refuses every create,
-update and delete, and the portal exposes only `unifi_tool_index` and
-`unifi_read`.
+It can read and change the network. Every write is previewed first and needs
+the token from its own preview to go through (`UNIFI_REQUIRE_PREVIEW_TOKEN`),
+and tools that erase data stay off. The portal exposes every meta-tool,
+including `unifi_change` and `unifi_disrupt`.
 
 ```
 Claude ─▶ home-mcp.bruner.family (MCP portal, Access, Anthropic-only WAF rule)
        ─▶ unifi-mcp.bruner.family (Access app, Managed OAuth)
        ─▶ tunnel unifi-mcp ─▶ pod unifi-mcp
             cloudflared (checks the Access JWT, forwards ^/mcp$ only)
-            └▶ 127.0.0.1:3000 unifi-network-mcp (read-only, lazy tools)
-                 └▶ UniFi console :443 (View Only local account, pinned cert)
+            └▶ 127.0.0.1:3000 unifi-network-mcp (writes previewed, lazy tools)
+                 └▶ UniFi console :443 (local admin account, pinned cert)
 ```
 
 The server cannot verify a Cloudflare Access token itself, so cloudflared runs
@@ -57,9 +58,10 @@ defaults and renamed variables. On merge, `images` builds, smoke-tests, scans
 and publishes the image, and the pin bot commits the digest to
 `deploy/k8s/unifi-mcp.yaml`, which ArgoCD deploys.
 
-## Turning on writes
+## Writes
 
-Not yet. When it is time: keep `UNIFI_REQUIRE_PREVIEW_TOKEN=true`, open only the
-`UNIFI_POLICY_NETWORK_<CATEGORY>_<ACTION>` gates needed, set
-`UNIFI_NETWORK_READ_ONLY=false`, give the console account a role that can make
-those changes, and enable `unifi_change` (never `unifi_disrupt`) in the portal.
+Writes are on (`UNIFI_NETWORK_READ_ONLY=false`). To narrow them, set
+`UNIFI_POLICY_NETWORK_<CATEGORY>_<ACTION>=false` for what should stay off, or
+hide `unifi_disrupt` in the portal (homelab-automation, `home-mcp.tf`). To go
+back to read-only, set `UNIFI_NETWORK_READ_ONLY=true`; the console account can
+then drop back to View Only.
