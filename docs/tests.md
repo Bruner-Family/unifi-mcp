@@ -10,10 +10,16 @@ Tick each one in a PR when it passes.
       cloudflared (403).
 - [ ] `curl -s https://home-mcp.bruner.family/mcp` from a non-Anthropic
       address is blocked by the WAF rule.
-- [ ] In Claude, only `unifi_unifi_tool_index` and `unifi_unifi_read` appear.
-- [ ] `unifi_unifi_read` with `unifi_list_devices` returns devices.
+- [ ] In Claude, the meta-tools appear, including `unifi_unifi_change` and
+      `unifi_unifi_disrupt`.
+- [x] `unifi_unifi_read` with `unifi_list_devices` returns devices.
 - [ ] `unifi_unifi_read` with `unifi_reboot_device` is refused with
       `wrong_tool`, and nothing is sent to the console.
+- [ ] `unifi_unifi_change` with a harmless tool (such as `unifi_locate_device`)
+      without `confirm` returns a preview with a `preview_token` and changes
+      nothing; confirming without that token is refused.
+- [ ] `unifi_forget_client`, run through the meta-tool its `run_with` names,
+      is refused by the destructive gate, preview included.
 - [ ] With a wrong `UNIFI_NETWORK_SSL_FINGERPRINT`, the server logs a
       certificate mismatch and does not log in (then put the right one back).
 - [ ] From a pod in another namespace, nothing answers on the unifi-mcp pod's
