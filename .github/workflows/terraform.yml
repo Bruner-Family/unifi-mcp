@@ -1,0 +1,205 @@
+name: terraform
+
+# PRs: fmt and validate (no credentials), plus a plan posted as a PR comment.
+# Merge to main: plan and apply automatically, through the `production`
+# environment, so adding required reviewers there turns it into an approval
+# gate without a workflow change. Manual dispatch re-runs the apply.
+#
+# Plan and apply are skipped, not failed, while TF_STATE_BUCKET is unset, so
+# nothing turns red before the backend and secrets are seeded (docs/delivery.md).
+#
+# This repo is public, so logs, job summaries and PR comments are too: all
+# plan and apply output goes through .github/scripts/redact-terraform.awk
+# (from homelab-automation). Plans run only for PRs from this repository, never
+# from forks, which get no secrets.
+on:
+  pull_request:
+    paths:
+      - "deploy/terraform/**"
+      - ".github/scripts/redact-terraform.awk"
+      - ".github/workflows/terraform.yml"
+  push:
+    branches: [main]
+    paths:
+      - "deploy/terraform/**"
+      - ".github/scripts/redact-terraform.awk"
+      - ".github/workflows/terraform.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  TF_DIR: deploy/terraform/cloudflare
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read pinned Terraform version
+        id: tf
+        run: echo "version=$(cat deploy/terraform/.terraform-version)" >> "$GITHUB_OUTPUT"
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ steps.tf.outputs.version }}
+          terraform_wrapper: false
+
+      - run: terraform fmt -check -recursive -diff deploy/terraform
+
+      - run: |
+          terraform -chdir="$TF_DIR" init -backend=false -input=false > /dev/null
+          terraform -chdir="$TF_DIR" validate
+
+  plan:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      vars.TF_STATE_BUCKET != ''
+    needs: lint
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    concurrency:
+      group: terraform-plan-pr${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    env: &tf-env
+      GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      TF_VAR_account_id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      TF_VAR_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+      TF_VAR_hostname: ${{ vars.MCP_HOSTNAME }}
+      TF_VAR_access_team_name: ${{ vars.CF_ACCESS_TEAM_NAME }}
+      TF_VAR_allowed_emails: ${{ secrets.MCP_ALLOWED_EMAILS }}
+      TF_VAR_allowed_idp_ids: ${{ vars.CF_ACCESS_IDP_IDS || '[]' }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read pinned Terraform version
+        id: tf
+        run: echo "version=$(cat deploy/terraform/.terraform-version)" >> "$GITHUB_OUTPUT"
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ steps.tf.outputs.version }}
+          terraform_wrapper: false
+
+      - name: terraform init
+        run: >-
+          terraform -chdir="$TF_DIR" init -input=false
+          -backend-config="bucket=$TF_STATE_BUCKET"
+          -backend-config="prefix=terraform/unifi-mcp"
+
+      - name: terraform plan
+        id: plan
+        shell: bash
+        run: |
+          set +e
+          terraform -chdir="$TF_DIR" plan -no-color -lock-timeout=5m -detailed-exitcode -out=tfplan 2>&1 | awk -f .github/scripts/redact-terraform.awk | tee plan-output.txt
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "exitcode=$code" >> "$GITHUB_OUTPUT"
+          [[ "$code" != "1" ]]
+
+      - name: Comment plan on PR
+        if: always() && steps.plan.outcome != 'skipped'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PLAN_EXITCODE: ${{ steps.plan.outputs.exitcode }}
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- terraform-plan: cloudflare -->';
+            let plan = '';
+            try { plan = fs.readFileSync('plan-output.txt', 'utf8'); } catch {}
+            if (plan.length > 60000) plan = plan.slice(0, 60000) + '\n\n... (truncated, see workflow logs)';
+            const status = { '0': 'No changes', '2': 'Changes pending', '1': 'Plan failed' }[process.env.PLAN_EXITCODE] ?? 'Plan failed';
+            const body = [marker, `### Terraform plan: \`cloudflare\` - ${status}`,
+              '<details><summary>Show plan output</summary>', '', '```', plan, '```', '</details>'].join('\n');
+            const { data: comments } = await github.rest.issues.listComments({
+              ...context.repo, issue_number: context.issue.number, per_page: 100,
+            });
+            const existing = comments.find(c => c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ ...context.repo, issue_number: context.issue.number, body });
+            }
+
+  apply:
+    if: >-
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      github.ref == 'refs/heads/main' &&
+      vars.TF_STATE_BUCKET != ''
+    needs: lint
+    runs-on: ubuntu-latest
+    environment: production
+    # Applies queue behind each other and are never cancelled mid-run.
+    concurrency:
+      group: terraform-apply-cloudflare
+      cancel-in-progress: false
+    env: *tf-env
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read pinned Terraform version
+        id: tf
+        run: echo "version=$(cat deploy/terraform/.terraform-version)" >> "$GITHUB_OUTPUT"
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ steps.tf.outputs.version }}
+          terraform_wrapper: false
+
+      - name: terraform init
+        run: >-
+          terraform -chdir="$TF_DIR" init -input=false
+          -backend-config="bucket=$TF_STATE_BUCKET"
+          -backend-config="prefix=terraform/unifi-mcp"
+
+      - name: terraform plan
+        id: plan
+        shell: bash
+        run: |
+          set +e
+          terraform -chdir="$TF_DIR" plan -no-color -lock-timeout=5m -detailed-exitcode -out=tfplan 2>&1 | awk -f .github/scripts/redact-terraform.awk | tee plan-output.txt
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "exitcode=$code" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Plan: \`cloudflare\` (exit code $code)"
+            echo '<details><summary>Show plan output</summary>'
+            echo; echo '```'; tail -c 60000 plan-output.txt; echo '```'
+            echo '</details>'
+          } >> "$GITHUB_STEP_SUMMARY"
+          [[ "$code" != "1" ]]
+
+      # Applies exactly the plan reviewed in the step summary above.
+      - name: terraform apply
+        if: steps.plan.outputs.exitcode == '2'
+        shell: bash
+        run: |
+          set -o pipefail
+          terraform -chdir="$TF_DIR" apply -no-color -lock-timeout=5m tfplan 2>&1 | awk -f .github/scripts/redact-terraform.awk | tee apply-output.txt
+          {
+            echo "### Apply: \`cloudflare\`"
+            echo '<details><summary>Show apply output</summary>'
+            echo; echo '```'; tail -c 60000 apply-output.txt; echo '```'
+            echo '</details>'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: No changes
+        if: steps.plan.outputs.exitcode == '0'
+        run: echo "No changes to apply."

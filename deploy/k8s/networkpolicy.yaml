@@ -1,0 +1,41 @@
+# Only enforced if the cluster CNI implements NetworkPolicy (flannel alone
+# does not). The server is safe without it: it listens on 127.0.0.1 inside
+# the pod and has no Service. Probes are exec checks, not affected.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: unifi-mcp
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: unifi-mcp
+  # No ingress rule: nothing outside the pod talks to it.
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    # The UniFi console (HTTPS) and the Cloudflare edge: tunnel on 7844
+    # (QUIC or HTTP/2) and API on 443. Narrow 443 to the console's address
+    # once NetworkPolicy is enforced.
+    - ports:
+        - port: 443
+          protocol: TCP
+        - port: 7844
+          protocol: TCP
+        - port: 7844
+          protocol: UDP

@@ -1,0 +1,14 @@
+# Local runs only. CI sets these as TF_VAR_* from repository secrets and
+# variables (see docs/delivery.md).
+account_id       = "0123456789abcdef0123456789abcdef"
+zone_id          = "fedcba9876543210fedcba9876543210"
+hostname         = "unifi-mcp.example.com"
+access_team_name = "your-team"
+allowed_emails   = ["you@example.com"]
+
+# Pocket ID is already registered as an Access identity provider by
+# quant-platform (cloudflare_zero_trust_access_identity_provider.pocket_id).
+allowed_idp_ids = ["<pocket-id-idp-uuid>"]
+
+# The server listens on loopback in cloudflared's own pod.
+# origin_service = "http://127.0.0.1:3000"
