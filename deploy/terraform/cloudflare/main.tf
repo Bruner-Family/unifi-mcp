@@ -126,14 +126,11 @@ resource "cloudflare_zero_trust_access_application" "unifi_mcp" {
 # The portal itself (home-mcp.bruner.family, its mcp_portal Access app and DNS)
 # lives in homelab-automation, terraform/clouds/cloudflare/mcp-portal
 # (home-mcp.tf), which also decides which of this server's tools the portal
-# exposes: all of its meta-tools. This repo registers
+# exposes: unifi_tool_index and unifi_read only. This repo registers
 # the server. After the first apply, authorize it once in the dashboard
 # (Zero Trust > Access controls > AI controls > MCP Portals > MCP servers);
 # until then it has no tool list.
 
-# The description still says read-only: changing it makes Terraform rewrite
-# the whole registration (auth config, tool list), which may need a fresh
-# dashboard authorization. Leave it until the registration changes anyway.
 resource "cloudflare_zero_trust_access_ai_controls_mcp_server" "unifi" {
   account_id  = var.account_id
   id          = var.mcp_server_id
