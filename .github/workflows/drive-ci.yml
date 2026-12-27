@@ -1,7 +1,8 @@
 name: drive-ci
 
 # The Drive server's checks: the lock file, the image and its smoke test (which
-# asserts read-only mode with the shipped config), and the rendered manifests.
+# asserts that no write runs unpreviewed with the shipped config), and the
+# rendered manifests.
 # The same checks ci.yml and ci-k8s.yml run for the Network server. ci.yml's
 # email check already covers every file here.
 on:
@@ -93,10 +94,12 @@ jobs:
             echo "::error::rendered output contains a Secret; credentials belong in 1Password"
             exit 1
           fi
-          if ! grep -qE '^  UNIFI_DRIVE_READ_ONLY: "true"$' <<<"$render"; then
-            echo "::error::the Drive server must be deployed with UNIFI_DRIVE_READ_ONLY=true"
-            exit 1
-          fi
+          for setting in 'UNIFI_DRIVE_TOOL_PERMISSION_MODE: confirm' 'UNIFI_DRIVE_REQUIRE_PREVIEW_TOKEN: "true"'; do
+            if ! grep -qxF "  $setting" <<<"$render"; then
+              echo "::error::the Drive server must be deployed with $setting, so every write is previewed first"
+              exit 1
+            fi
+          done
           .github/scripts/k8s-image-policy.sh <<<"$render"
           .github/scripts/k8s-no-emails.sh <<<"$render"
           # OnePasswordItem and Application CRDs have no public schema.
