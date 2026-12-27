@@ -1,0 +1,112 @@
+name: drive-ci
+
+# The Drive server's checks: the lock file, the image and its smoke test (which
+# asserts read-only mode with the shipped config), and the rendered manifests.
+# The same checks ci.yml and ci-k8s.yml run for the Network server. ci.yml's
+# email check already covers every file here.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "drive/**"
+      - ".github/scripts/k8s-*.sh"
+      - ".github/workflows/drive-*.yml"
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: drive-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_VERSION: "0.11.32"
+  KUBECTL_VERSION: v1.36.2
+  KUBECONFORM_VERSION: v0.8.0
+
+jobs:
+  lock:
+    name: drive/requirements.txt matches requirements.in
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        run: python3 -m pip install --user "uv==${UV_VERSION}"
+      - name: Compile and compare
+        working-directory: drive
+        run: |
+          set -euo pipefail
+          # Start from the committed file so uv keeps its pins and only
+          # reports a change when requirements.in asks for one.
+          cp requirements.txt /tmp/requirements.txt
+          ~/.local/bin/uv pip compile requirements.in --generate-hashes \
+            --python-version 3.13 --python-platform x86_64-manylinux_2_28 \
+            --no-header -o /tmp/requirements.txt
+          if ! diff -u requirements.txt /tmp/requirements.txt; then
+            echo "::error file=drive/requirements.txt::requirements.txt is stale; run the uv pip compile command in drive/README.md and commit the result."
+            exit 1
+          fi
+
+  image:
+    name: drive container image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: docker build
+        run: docker build -t unifi-drive-mcp:ci drive
+      - name: Smoke test
+        run: drive/scripts/smoke-test.sh unifi-drive-mcp:ci
+
+  manifests:
+    name: drive manifests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned tools
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL -o "$RUNNER_TEMP/bin/kubectl" \
+            "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+          curl -fsSL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP/bin" kubeconform
+          chmod +x "$RUNNER_TEMP/bin"/*
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Lint shell scripts
+        run: shellcheck drive/scripts/*.sh
+
+      - name: Render, validate and enforce policy
+        run: |
+          set -euo pipefail
+          render=$(kubectl kustomize drive/deploy/k8s)
+          if grep -qE '^kind: Secret$' <<<"$render"; then
+            echo "::error::rendered output contains a Secret; credentials belong in 1Password"
+            exit 1
+          fi
+          if ! grep -qE '^  UNIFI_DRIVE_READ_ONLY: "true"$' <<<"$render"; then
+            echo "::error::the Drive server must be deployed with UNIFI_DRIVE_READ_ONLY=true"
+            exit 1
+          fi
+          .github/scripts/k8s-image-policy.sh <<<"$render"
+          .github/scripts/k8s-no-emails.sh <<<"$render"
+          # OnePasswordItem and Application CRDs have no public schema.
+          kubeconform -strict -summary -ignore-missing-schemas \
+            -kubernetes-version "${KUBECTL_VERSION#v}" -schema-location default <<<"$render"
+          kubeconform -strict -summary -ignore-missing-schemas \
+            -kubernetes-version "${KUBECTL_VERSION#v}" -schema-location default drive/deploy/argocd/
+
+      - name: Warn on unfilled configuration
+        run: |
+          if grep -q REPLACE_ME drive/deploy/k8s/config.env; then
+            echo "::warning file=drive/deploy/k8s/config.env::config.env still has REPLACE_ME values; the server exits at startup until they are filled in."
+          fi
