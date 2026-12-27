@@ -1,0 +1,24 @@
+# Not deployed from this repository. Copy into homelab-k8s as
+# bootstrap/root/unifi-drive-mcp-app.yaml and add it to
+# bootstrap/root/kustomization.yaml, as unifi-mcp-app.yaml is.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: unifi-drive-mcp
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Bruner-Family/unifi-mcp
+    targetRevision: main
+    path: drive/deploy/k8s
+  destination:
+    server: https://kubernetes.default.svc
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=false
+    retry:
+      limit: -1

@@ -30,6 +30,12 @@ in the same pod and enforces it (`origin_request.access.required` in
 cluster's CNI (flannel) does not enforce NetworkPolicy, so nothing else in the
 cluster can reach the server only because it is on loopback.
 
+## Drive server
+
+`drive/` holds a second, separate server for the UNAS: UniFi Drive, read-only,
+with its own image, pod, tunnel and Terraform state. See
+[drive/README.md](drive/README.md). Everything below is the Network server.
+
 ## Layout
 
 | Path | What |
@@ -39,6 +45,7 @@ cluster can reach the server only because it is on loopback.
 | `deploy/argocd` | The Application, copied into homelab-k8s `bootstrap/root` |
 | `deploy/terraform/cloudflare` | Tunnel, DNS, backend Access app, MCP server registration |
 | `.github/workflows` | `ci` (lock and smoke test), `images` (scan, publish, pin), `k8s`, `terraform` |
+| `drive/`, `.github/workflows/drive-*` | The Drive server and its workflows |
 | `docs/delivery.md` | First deploy, step by step |
 | `docs/tests.md` | Checks to run once it is live |
 
