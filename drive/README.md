@@ -84,8 +84,8 @@ secrets or variables are needed.
    ```sh
    terraform -chdir=drive/deploy/terraform/cloudflare init \
      -backend-config="bucket=<TF_STATE_BUCKET>" -backend-config="prefix=terraform/unifi-drive-mcp"
-   terraform -chdir=drive/deploy/terraform/cloudflare output -raw tunnel_token \
-     | op item create --vault lab --category password --title unifi-drive-mcp-tunnel 'token[password]=-'
+   op item create --vault lab --category password --title unifi-drive-mcp-tunnel \
+     "token[password]=$(terraform -chdir=drive/deploy/terraform/cloudflare output -raw tunnel_token)"
    ```
 
 6. **(you)** Merge the homelab-k8s PR and run `kubectl apply -k bootstrap/root`.
