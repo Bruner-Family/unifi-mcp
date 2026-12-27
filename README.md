@@ -32,8 +32,8 @@ cluster can reach the server only because it is on loopback.
 
 ## Drive server
 
-`drive/` holds a second, separate server for the UNAS: UniFi Drive, read-only,
-with its own image, pod, tunnel and Terraform state. See
+`drive/` holds a second, separate server for the UNAS: UniFi Drive, writes
+previewed, with its own image, pod, tunnel and Terraform state. See
 [drive/README.md](drive/README.md). Everything below is the Network server.
 
 ## Layout

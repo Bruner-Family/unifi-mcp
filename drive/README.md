@@ -1,30 +1,48 @@
-# UniFi Drive MCP server (read-only)
+# UniFi Drive MCP server
 
 The `unifi-drive-mcp` server from
 [sirkirby/unifi-mcp](https://github.com/sirkirby/unifi-mcp) (`apps/drive`,
 beta), packaged like the Network server in the repo root. Through it Claude can
 read the UNAS's storage pools, disk health, shared drives, snapshots, users and
-logs. It cannot open or list files, and it cannot change anything.
+logs, and change its file services and NFS clients. It cannot open or list
+files, and it has no tool to delete a shared drive, a pool or any data.
 
 ```
 Claude ─▶ home-mcp.bruner.family (MCP portal, Access, Anthropic-only WAF rule)
        ─▶ unifi-drive-mcp.bruner.family (Access app, Managed OAuth)
        ─▶ tunnel unifi-drive-mcp ─▶ pod unifi-drive-mcp
             cloudflared (checks the Access JWT, forwards ^/mcp$ only)
-            └▶ 127.0.0.1:3004 unifi-drive-mcp (read-only, lazy tools)
+            └▶ 127.0.0.1:3004 unifi-drive-mcp (writes previewed, lazy tools)
                  └▶ UNAS :443 (its own local account, pinned cert)
 ```
 
-## What keeps it read-only
+## Writes
 
-1. `UNIFI_DRIVE_READ_ONLY=true` in `deploy/k8s/config.env` refuses all five
-   write tools. CI refuses to merge without it, and the smoke test calls each
-   write against the shipped config.
-2. The policy gates in the same file deny create, update and delete on their
-   own, so flipping the first setting alone still changes nothing.
-3. The portal shows `drive_tool_index` and `drive_read` only, and `drive_read`
-   refuses write tools (homelab-automation, `home-mcp.tf`).
-4. The NAS account itself should have the least access that can open Drive.
+| Tool | Runs through | What it does |
+| --- | --- | --- |
+| `drive_create_shared_drive` | `drive_change` | Adds an empty shared drive |
+| `drive_set_file_service` | `drive_disrupt` | Turns SMB, NFS or Time Machine on or off |
+| `drive_add_nfs_connection` | `drive_disrupt` | Lets a new client mount shared drives |
+| `drive_update_nfs_connection` | `drive_disrupt` | Changes a client's shared drives or async writes |
+| `drive_remove_nfs_connection` | `drive_disrupt` | Stops a client from mounting anything |
+
+Every write is previewed first, and a confirmed write must carry the
+`preview_token` from its own preview, which expires after five minutes
+(`UNIFI_DRIVE_TOOL_PERMISSION_MODE`, `UNIFI_DRIVE_REQUIRE_PREVIEW_TOKEN`). CI
+refuses to merge without both, and the smoke test checks that each write is
+refused when it was not previewed.
+
+The cluster's own storage is NFS on this NAS. Turning NFS off, or removing a
+node's NFS client, takes the workloads that mount it down.
+
+Drive keeps all NFS clients in one list and an NFS write sends the whole list,
+so check that the preview names every other client as unchanged.
+
+To go back to read-only, set `UNIFI_DRIVE_READ_ONLY=true` in
+`deploy/k8s/config.env`. To narrow writes instead, set
+`UNIFI_POLICY_DRIVE_<CATEGORY>_<ACTION>=false` for what should stay off, or hide
+`drive_change` or `drive_disrupt` in the portal (homelab-automation,
+`home-mcp.tf`).
 
 ## Why it is separate from the Network server
 
@@ -41,7 +59,12 @@ Its own image, pod, NAS account, tunnel and Terraform state, in one repo:
 
 - UniFi Drive has no published API. Upstream read the endpoints from the Drive
   web app on a UNAS Pro 8 with UniFi OS 5.0.12, so a firmware update, or another
-  model, may break a read. Unknown fields are left out rather than failing.
+  model, may break a call. Unknown fields are left out rather than failing.
+- On our UNAS Pro (UniFi OS 6.0.20, Drive 4.7.13) the shared drive list leaves
+  out `k8s`, though reading it by ID works. The server checks NFS changes
+  against that list, so it refuses, before sending anything, to add or update
+  an NFS client that has `k8s`, which is every cluster node. Make those changes
+  in the Drive web app.
 - `drive_list_users` returns the NAS users' names and email addresses, and logs
   can name files and people. Nothing of that reaches this repo.
 
@@ -65,7 +88,7 @@ secrets or variables are needed.
 
 1. **(you)** On the UNAS's own UniFi OS page (not the gateway), **Admins &
    Users**: add a local user for this server only, **Restrict to local access
-   only**, with view-only access to Drive if the page offers it.
+   only**, as an administrator, which writes need.
 2. **(you)** 1Password, vault `lab`: item `unifi-drive-mcp-nas` with fields
    `username` and `password`.
 3. **(you)** Read the UNAS's certificate fingerprint; it goes in
@@ -97,10 +120,12 @@ secrets or variables are needed.
 
 ## Checks once live
 
-- [ ] The portal shows `unas_drive_tool_index` and `unas_drive_read`, and not
-      `drive_change`, `drive_disrupt` or `drive_load_tools`.
-- [ ] `drive_read` with `drive_get_system_info` and `drive_list_storage_pools`
+- [ ] The portal shows `unas_drive_tool_index`, `unas_drive_read`,
+      `unas_drive_change` and `unas_drive_disrupt`, and not `drive_load_tools`.
+- [x] `drive_read` with `drive_get_system_info` and `drive_list_storage_pools`
       returns the UNAS's real data.
+- [ ] A write without `confirm` returns a preview and a `preview_token`, and
+      changes nothing.
 - [ ] `curl -sI https://unifi-drive-mcp.bruner.family/mcp` without a token never
       reaches the server.
 - [ ] The Network server's tools still work.

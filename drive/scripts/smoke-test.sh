@@ -4,7 +4,8 @@
 # Runs it as the cluster does (non-root, read-only root filesystem, HTTP on
 # loopback, deploy/k8s/config.env as shipped) against an unreachable NAS, then
 # checks that it answers MCP initialize for the public Host only, lists exactly
-# the tools the portal knows about, and refuses every write tool.
+# the tools the portal knows about, and refuses to confirm a write that was not
+# previewed.
 set -euo pipefail
 
 image=${1:?usage: smoke-test.sh <image>}
@@ -23,7 +24,7 @@ chmod 0755 "$work" "$work/nas"
 chmod 0644 "$work/nas/password"
 
 # The shipped settings, with an unroutable NAS (TEST-NET-1) and a dummy pin.
-# Read-only mode is therefore tested as deployed, not as this script sets it.
+# The preview rule is therefore tested as deployed, not as this script sets it.
 config=$(dirname "$0")/../deploy/k8s/config.env
 grep -vE '^UNIFI_DRIVE_(HOST|SSL_FINGERPRINT)=' "$config" >"$work/config.env"
 
@@ -78,8 +79,8 @@ call() { # call <meta-tool> <tool> <arguments-json>: prints the result text
         | jq -r '.result.content[0].text'
 }
 
-# Every write tool, with arguments that pass validation, so what refuses it is
-# read-only mode and not a bad argument.
+# Every write tool, confirmed without a preview_token, with arguments that pass
+# validation, so what refuses it is the preview rule and not a bad argument.
 declare -A writes=(
     [drive_set_file_service]='{"service":"nfs","enabled":false,"confirm":true}'
     [drive_add_nfs_connection]='{"client":"192.0.2.9","shared_drives":[{"id":"smoke","permission":"ro"}],"confirm":true}'
@@ -96,10 +97,11 @@ known=$(printf '%s\n' "${!writes[@]}" | sort | paste -sd' ' -)
 for tool in "${!writes[@]}"; do
     meta=$(jq -r --arg t "$tool" '.tools[] | select(.name == $t) | .run_with' <<<"$index")
     out=$(call "$meta" "$tool" "${writes[$tool]}")
-    grep -q 'read-only mode' <<<"$out" || fail "$tool was not refused by read-only mode: $out"
+    jq -e '.success == false and .refused == "preview_required"' <<<"$out" >/dev/null \
+        || fail "$tool was not refused for lack of a preview: $out"
     out=$(call drive_read "$tool" "${writes[$tool]}")
     grep -q 'wrong_tool' <<<"$out" || fail "drive_read did not refuse $tool: $out"
-    echo "refused: $tool"
+    echo "refused without a preview: $tool"
 done
 
 echo "smoke test passed"
