@@ -13,6 +13,7 @@ on:
       - "drive/Dockerfile"
       - "drive/.dockerignore"
       - "drive/requirements.txt"
+      - "drive/patches/**"
       - "drive/scripts/**"
       - ".github/scripts/trivy-gate.sh"
       - ".github/workflows/drive-images.yml"

@@ -61,10 +61,14 @@ Its own image, pod, NAS account, tunnel and Terraform state, in one repo:
   web app on a UNAS Pro 8 with UniFi OS 5.0.12, so a firmware update, or another
   model, may break a call. Unknown fields are left out rather than failing.
 - On our UNAS Pro (UniFi OS 6.0.20, Drive 4.7.13) the shared drive list leaves
-  out `k8s`, though reading it by ID works. The server checks NFS changes
-  against that list, so it refuses, before sending anything, to add or update
-  an NFS client that has `k8s`, which is every cluster node. Make those changes
-  in the Drive web app.
+  out `k8s`, though reading it by ID works. Upstream checks NFS changes against
+  that list, so it would refuse to add or update a client that has `k8s`, which
+  is every cluster node. `patches/nfs_hidden_shares.py` changes that in the
+  image build: an ID missing from the list is read by itself and accepted if it
+  is a shared drive. Personal drives and unknown IDs are still refused.
+- `drive_list_shared_drives` still leaves `k8s` out. Its ID is in
+  `drive_list_nfs_connections`. A `drive_create_shared_drive` preview checks the
+  same list, so it doesn't warn that the name `k8s` is taken.
 - `drive_list_users` returns the NAS users' names and email addresses, and logs
   can name files and people. Nothing of that reaches this repo.
 
@@ -76,6 +80,12 @@ uv pip compile requirements.in --generate-hashes \
   --python-version 3.13 --python-platform x86_64-manylinux_2_28 \
   --no-header -o requirements.txt
 ```
+
+The image build stops if the release changes the file that
+`patches/nfs_hidden_shares.py` edits. If upstream now accepts drives that the
+list leaves out, delete the patch, its lines in `Dockerfile` and
+`.dockerignore`, and its place in the workflows, but keep the test. Otherwise
+update the patch and its checksum.
 
 The smoke test fails if the server lists a new tool or gains a write. Add it to
 the test and to `home-mcp.tf` (the portal shows tools it has not been told
