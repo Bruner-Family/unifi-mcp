@@ -1,8 +1,8 @@
 name: drive-ci
 
 # The Drive server's checks: the lock file, the image and its smoke test (which
-# asserts that no write runs unpreviewed with the shipped config), and the
-# rendered manifests.
+# asserts that no write runs unpreviewed with the shipped config), the patch we
+# carry, and the rendered manifests.
 # The same checks ci.yml and ci-k8s.yml run for the Network server. ci.yml's
 # email check already covers every file here.
 on:
@@ -63,6 +63,11 @@ jobs:
         run: docker build -t unifi-drive-mcp:ci drive
       - name: Smoke test
         run: drive/scripts/smoke-test.sh unifi-drive-mcp:ci
+      - name: Test the NFS patch against a stand-in NAS
+        run: >-
+          docker run --rm --network none --read-only --tmpfs /tmp
+          -v "$PWD/drive:/drive:ro" --entrypoint python
+          unifi-drive-mcp:ci /drive/tests/nfs_hidden_shares.py
 
   manifests:
     name: drive manifests
