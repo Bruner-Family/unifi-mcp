@@ -60,7 +60,7 @@ spec:
         - name: unifi-drive-mcp
           # Pinned by digest; rewritten by drive-images.yml after each publish.
           # All zeros until the first one, which no node can pull.
-          image: ghcr.io/bruner-family/unifi-drive-mcp:336e669da178df9ab132cbf228ecc3fa98926d43@sha256:dd398e801f2ef12dbca00a7a64faef4b2e3527c8fe79d3d7d567bbb75bde2ccd
+          image: ghcr.io/bruner-family/unifi-drive-mcp:a6e7c8c564d287ab1185c86d4261b8ba3cb0f735@sha256:7c47f9b839c923bd34af4bf68493c21cb2a7de7d59abec150d702fff584da879
           imagePullPolicy: IfNotPresent
           envFrom:
             - configMapRef:
